@@ -1,0 +1,153 @@
+# Magpies
+
+Magpies places high-magnification cryo-electron tomograms inside lower-magnification ones and
+says how far each placement can be trusted. Tilt series recorded at several magnifications show
+the same sample as context (low mag, LM), overview (medium mag, MM) and detail (high mag, HM),
+but the reconstructed volumes do not share coordinates, and the microscope's own positions are
+only roughly right. Magpies finds the shift, rotation and scale between them from the images alone.
+
+Built by team Mag Pies for challenge 1.6, "Multiscale Registration for Electron Tomograms", of
+the [ML4Microscopy Hackathon 3](https://github.com/rosalindfranklininstitute/ML4MicroscopyHackathon3).
+
+![HM volumes placed in LM through MM](docs/figures/hm_in_lm.png)
+
+## Method
+
+1. **HM in MM.** Both volumes are brought to the same voxel size and range of detail. A search
+   over 2D projections finds the best places, first within 10° of rotation, then over all
+   rotations if no place stands out. The best few are refined in 3D from several depths:
+   shift, rotation and one scale.
+2. **Checks.** A placement counts as reliable only if
+   - no other place and no other depth in MM matches nearly as well,
+   - the 3D correlation is high enough, and the projections match at least as well as the volume,
+   - the depth is known to within 80 Å,
+   - the upper and the lower half of HM agree on the depth.
+
+   The limits were set with mirrored volumes, which have no true match, and with synthetic ones.
+3. **Error estimate.** The parts of HM are compared: the more they disagree about the best
+   placement, the larger the estimated error in xy and depth.
+4. **MM in LM** uses the same search with all lengths scaled to the larger voxels.
+5. **Chain.** HM is placed in LM through MM, and the errors of both steps are combined into 90 % bounds.
+
+Details: [search](docs/search-log.md), [error estimate](docs/uncertainty.md),
+[chain](docs/hierarchy.md), [coordinates](docs/conventions.md).
+
+## Install
+
+Needs Python 3.12 or 3.13. A GPU with 24 GB (CUDA) is recommended for volumes of the size used here;
+small volumes also work on a CPU.
+
+```bash
+git clone <this repository> magpies && cd magpies
+pip install -e .              # the registration
+pip install -e '.[viewer]'    # with the napari viewer
+pip install -e '.[dev]'       # with the test tools
+```
+
+With [uv](https://docs.astral.sh/uv/), `uv sync` installs the exact versions from `uv.lock`.
+
+## Quickstart
+
+```bash
+# Place HM volumes in MM: about 10 seconds each on an RTX 4090
+magpies register-hm-mm --mm mm.mrc --hm hm_1.mrc hm_2.mrc --out hm_in_mm.json
+
+# Place MM in LM. LM is mostly empty in depth, so name the slices that hold the sample
+magpies register-mm-lm --lm lm.mrc --mm mm.mrc --slices 390 590 --out mm_in_lm.json
+
+# Place HM in LM through MM
+magpies chain --hm-in-mm hm_in_mm.json --mm-in-lm mm_in_lm.json --out hm_in_lm.json
+
+# Table of positions, errors and failed checks
+magpies report --results hm_in_mm.json mm_in_lm.json hm_in_lm.json
+
+# Look at everything in napari; volumes are converted into the folder first
+magpies view --results hm_in_mm.json mm_in_lm.json --folder view
+```
+
+- `magpies COMMAND --help` lists all options. They can also come from a TOML file:
+  `magpies register-hm-mm --config examples/magpies.toml`, see [the example](examples/magpies.toml).
+- Voxel sizes are read from the MRC headers. `--hm-voxel`, `--mm-voxel` and `--lm-voxel` (in Å)
+  replace them.
+- Every call starts with a magpie fact. `--quiet` or `MAGPIES_QUIET=1` turns it off.
+
+### Output
+
+The JSON files hold one entry per volume:
+
+| Field | Meaning |
+|---|---|
+| `hm` | file of the volume that was placed (for MM in LM, this is the MM volume) |
+| `transform` | 4x4 matrix from positions (x, y, z) in Å in that volume to Å in the larger one |
+| `centre_mm_voxels` | where its centre lands, in voxels of the larger volume |
+| `spread` | estimated error in Å that 90 % of placements stay below, as `in_plane` (xy) and `depth` |
+| `reliable`, `failed_checks` | whether all checks passed, and which did not |
+
+A chained file has `centre_lm_voxels` and `bound90_angstrom` (x, y, z) instead. Without further input
+`chain` uses `spread` for both steps, which makes the bounds too small.
+`scripts/measure_link_errors.py` measures better ones from a second registration, for `--errors`.
+
+## Results
+
+**Real data.** 14 HM volumes, one MM and one LM volume from the Zenodo community
+[vcc01](https://zenodo.org/communities/vcc01/records) (CC BY 4.0).
+
+| | Result |
+|---|---|
+| HM in MM | all 14 placed, 12 of them reliable |
+| Not reliable | 001 and 010: each fits two depths; the sample may be distorted at 010 (not proven) |
+| Independent check in xy | 13 of 14 agree within 10 nm with the positions predicted from the microscope's image shift |
+| Mirrored HM volumes (false-match control) | 0 of 14 accepted |
+| Estimated error in xy, HM in MM | 3 to 13 Å |
+| 90 % bounds of HM in LM | 9 to 10 nm in x, 4 to 7 nm in y (one LM voxel is 14 nm) |
+| HM matched with LM directly, without MM | 13 of 14 within 23 nm of the chained position in xy |
+
+- The 12 of 14 include a judgement by hand, from the depth profiles of separate parts of each
+  volume. The automatic checks also flag 004 and 005, so they accept 10 of 14.
+- These placements use volumes we rebuilt from the tilt images: MM with twice the depth, because the
+  supplied one cuts off about half of the sample, and HM 256 nm thick instead of 75 nm, because thin volumes
+  often fit several depths. With the supplied volumes, expect more wrong or uncertain depths.
+
+**Synthetic data** with known answers. On target means within 40 Å in xy and 80 Å in depth.
+
+| Benchmark | On target | Wrong but accepted |
+|---|---|---|
+| HM pieces in an artificial MM built from separate reconstructions, five conditions | 349 of 350 | 0 |
+| Pieces cut from the real MM, with noise added | 135 of 140 | 0 |
+| The same with fainter structures | 65 of 140 | 4 |
+| HM and artificial MM from alternating tilts, 300 nm pieces | 64 of 70 | 0 |
+
+In the first row the median error is 2 to 7 Å in xy and 3 to 15 Å in depth, and the one miss was flagged.
+Methods and all conditions: [tilt-series benchmark](docs/tiltstack-benchmark.md), [error
+estimate](docs/uncertainty.md).
+
+## Limitations
+
+- **The depth of MM in LM is uncertain.** Several signs suggest that MM sits 130 to 190 nm too low, but
+  the fine detail fits best where it is, and a trial 150 nm higher looked worse. The 90 % bounds in depth
+  (33 to 40 nm) cover random errors only and are too small. [Details](docs/hierarchy.md#why-the-depth-in-lm-is-uncertain)
+- **The error estimate cannot detect a wrong depth.** It describes the surroundings of the place that was
+  found. It is also somewhat too small, usually within a factor of two.
+- **Faint structures** are risky: about 1 in 10 accepted placements was off in depth in synthetic tests.
+- Only shift, rotation and one scale are fitted. Local distortions of the sample are not corrected.
+- The limits of the checks were set for HM in MM. Do not rely on them for HM matched with LM directly.
+- The synthetic benchmarks are easier than the real data, above all in depth.
+
+## Development
+
+```bash
+uv sync
+uv run pre-commit install
+uv run pytest          # about a minute on a CPU
+uv run pytest -m ''    # with the slow tests
+```
+
+- `scripts/`, `benchmarks/` and `examples/` hold the experiments behind the results.
+- What we tried and why: [docs/search-log.md](docs/search-log.md). Facts about the dataset:
+  [docs/data.md](docs/data.md). More about the viewer: [docs/viewer.md](docs/viewer.md).
+
+## Team and license
+
+Team **Mag Pies**: Dr. Alexander Neumann.
+
+Released under the [MIT license](LICENSE). The tomograms have their own license, see Results.

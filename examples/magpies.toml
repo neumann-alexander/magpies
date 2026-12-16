@@ -1,0 +1,27 @@
+# Options for the magpies commands, one table per command. Use it like this:
+#   magpies register-hm-mm --config examples/magpies.toml
+# Paths are relative to the folder you run the command in. These are for the files of the
+# hackathon dataset, unpacked into data/isonet.
+
+[register-hm-mm]
+mm = "data/isonet/MediumMag/warp_tiltseries/reconstruction/deconv/G04_L15_ts_014_40__00Apx.mrc"
+hm = "data/isonet/HighMag/warp_tiltseries/reconstruction/deconv/*.mrc"
+out = "results/hm_in_mm.json"
+
+[register-mm-lm]
+lm = "data/isonet/LowMag/warp_tiltseries/reconstruction/deconv/*.mrc"
+mm = "data/isonet/MediumMag/warp_tiltseries/reconstruction/deconv/G04_L15_ts_014_40__00Apx.mrc"
+slices = [390, 590]  # the rest of LM is empty
+out = "results/mm_in_lm.json"
+
+[chain]
+hm-in-mm = "results/hm_in_mm.json"
+mm-in-lm = "results/mm_in_lm.json"
+out = "results/hm_in_lm.json"
+
+[report]
+results = ["results/hm_in_mm.json", "results/mm_in_lm.json", "results/hm_in_lm.json"]
+
+[view]
+results = ["results/hm_in_mm.json", "results/mm_in_lm.json"]
+folder = "results/view"
