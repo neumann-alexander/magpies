@@ -98,8 +98,8 @@ def test_the_page_stands_alone_and_shows_every_placement(runs):
     text, problems = html_report(runs)
     page = Page(text)
     assert not problems
-    # An overview per file, and three pictures per placement.
-    assert len(page.images) == 3 + 3 * 5
+    # An overview per file, and four pictures per placement.
+    assert len(page.images) == 3 + 4 * 5
     assert all(i.startswith("data:image/jpeg;base64,") for i in page.images)
     assert "http" not in text
     assert page.links == page.ids and len(page.ids) == 5
@@ -138,7 +138,7 @@ def test_missing_volumes_leave_the_table(runs, tmp_path):
 def test_a_placement_outside_the_larger_volume_loses_only_its_pictures(runs):
     runs[0]["results"][1]["transform"] = transform(1e5, 1e5, 160)
     page = Page(html_report(runs[:1])[0])
-    assert len(page.images) == 1 + 3
+    assert len(page.images) == 1 + 4
 
 
 def test_missing_errors_and_empty_files_are_no_problem(runs):
@@ -153,4 +153,21 @@ def test_the_command_writes_the_page_and_still_prints_the_table(runs, tmp_path, 
     results.write_text(json.dumps(runs[0]))
     cli.main(["report", "--results", str(results), "--html", str(page)])
     assert "ts_001" in capsys.readouterr().out
-    assert len(Page(page.read_text(encoding="utf-8")).images) == 7
+    assert len(Page(page.read_text(encoding="utf-8")).images) == 9
+
+
+def test_flags_come_with_advice(runs):
+    page = Page(html_report(runs[:1])[0])
+    assert "only 48 nm thick" in page.text
+    assert "from the bottom of mm.mrc" in page.text
+    assert page.text.count("What to do:") == 2  # once for each kind, not per volume
+    assert "Rebuild it thicker" in page.text and "deeper box" in page.text
+
+
+def test_recorded_similarities_are_listed_for_every_volume(runs):
+    assert "Structural similarity" not in Page(html_report(runs[:1])[0]).text
+    for value, r in zip((0.21, 0.18), runs[0]["results"], strict=True):
+        r["ssim"] = {"This placement": value, "Mirrored": 0.03}
+    page = Page(html_report(runs[:1])[0])
+    assert "Structural similarity" in page.text
+    assert "0.210" in page.text and "0.180" in page.text and "Mirrored" in page.text

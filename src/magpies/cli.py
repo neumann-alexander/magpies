@@ -48,7 +48,10 @@ def chain(args) -> None:
 
     hm_in_mm, mm_in_lm = _load(args.hm_in_mm), _load(args.mm_in_lm)
     chained = chain_records(
-        hm_in_mm, mm_in_lm, _load(args.errors) if args.errors else None
+        hm_in_mm,
+        mm_in_lm,
+        _load(args.errors) if args.errors else None,
+        _load(args.direct) if args.direct else None,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     _save(chained, args.out)
@@ -220,6 +223,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="JSON",
         help="errors measured by scripts/measure_link_errors.py; without them the "
         "bounds use the precision of each registration, which is too small",
+    )
+    added.add_argument(
+        "--direct",
+        type=Path,
+        metavar="JSON",
+        help="the same high-mag volumes placed in low mag directly (register-hm-mm "
+        "with the low-mag volume as --mm); flags where the two ways disagree",
     )
     added.add_argument("--out", type=Path, required=True, metavar="JSON")
 

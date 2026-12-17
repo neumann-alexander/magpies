@@ -12,11 +12,12 @@ from scipy.ndimage import gaussian_filter
 
 from magpies.geometry import Similarity
 from magpies.io.mrc import read_volume
-from magpies.pictures import TILES, checkerboard, matched_pictures
+from magpies.pictures import TILES, checkerboard, detailed_pictures, matched_pictures
 from magpies.records import (
     LEGEND,
     NOT_RECORDED,
     Placement,
+    advice,
     error_text,
     fixed_path,
     fixed_voxel_size,
@@ -44,9 +45,11 @@ FEW_VOXELS = 80  # across; pictures with fewer show only the largest structures
 
 STYLE = """
 :root { color-scheme: light dark; --page: #f6f6f5; --card: #fff; --ink: #191919;
-  --soft: #666; --line: #e2e2e0; --good: #00760f; --bad: #b3261e; }
+  --soft: #666; --line: #e2e2e0; --good: #00760f; --bad: #b3261e;
+  --warn: #8f4a00; }
 @media (prefers-color-scheme: dark) { :root { --page: #111; --card: #191919;
-  --ink: #efefef; --soft: #9c9c9c; --line: #333; --good: #4cc760; --bad: #ff8a80; } }
+  --ink: #efefef; --soft: #9c9c9c; --line: #333; --good: #4cc760; --bad: #ff8a80;
+  --warn: #ffb35c; } }
 * { box-sizing: border-box; }
 body { margin: 0 auto; max-width: 1080px; padding: 32px 20px; background: var(--page);
   color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
@@ -73,13 +76,14 @@ td.number { white-space: nowrap; }
   dominant-baseline: middle; font-weight: 600; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
   padding: 14px 16px; margin: 12px 0; break-inside: avoid; }
-.pictures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+.pictures { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;
   margin-top: 10px; }
 figure { margin: 0; } figure img { width: 100%; display: block; }
 .tiles { position: relative; }
 .tiles::after { content: ""; position: absolute; inset: 0; --edge: #ffa600b0;
   background: linear-gradient(var(--edge) 1px, #0000 0) 0 0 / 100% TILE,
     linear-gradient(90deg, var(--edge) 1px, #0000 0) 0 0 / TILE 100%; }
+.flag b { color: var(--warn); } .advice ul { margin: 6px 0; padding-left: 20px; }
 figcaption { font-size: 13px; color: var(--soft); }
 @media print { :root { --page: #fff; --card: #fff; --ink: #000; --soft: #444;
   --line: #ccc; --good: #00600c; --bad: #9c1c15; } body { max-width: none; padding: 0; }
@@ -130,6 +134,61 @@ def _reasons(placement: Placement) -> str:
         *step, name = check.split(": ")
         words.append(": ".join([*step, CHECKS.get(name, name)]))
     return escape("; ".join(words))
+
+
+def _flags(placement: Placement) -> str:
+    """What was noticed about one volume; the advice is given once per table."""
+    return "".join(
+        f'<div class="flag"><b>{escape(f["id"])}</b> {escape(f["message"])}</div>'
+        for f in placement.flags
+    )
+
+
+def _similarities(run: dict, names: list[str]) -> str:
+    """Scores of check_correlations_3d, if they were added to the records as ssim."""
+    scored = [
+        (name, r["ssim"])
+        for name, r in zip(names, run["results"], strict=True)
+        if "ssim" in r
+    ]
+    if not scored:
+        return ""
+    heads = list(dict.fromkeys(label for _, scores in scored for label in scores))
+    rows = "".join(
+        f"<tr><td>{escape(name)}</td>"
+        + "".join(
+            f'<td class="number">{scores[h]:.3f}</td>' if h in scores else "<td></td>"
+            for h in heads
+        )
+        + "</tr>"
+        for name, scores in scored
+    )
+    return (
+        "<h3>Structural similarity at this and at wrong places</h3>"
+        '<p class="soft">From check_correlations_3d of the hackathon organisers, '
+        "averaged over three images per volume. 1 means identical, about 0 nothing in "
+        "common. Fine detail that only the smaller volume has keeps it well below 1, "
+        "so compare within a row.</p>"
+        '<div class="scroll"><table><thead><tr><th>Volume</th>'
+        f"{''.join(f'<th>{escape(h)}</th>' for h in heads)}</tr></thead>"
+        f"<tbody>{rows}</tbody></table></div>"
+    )
+
+
+def _advice(run: dict) -> str:
+    """Every kind of flag with the volumes it concerns and what to do about it."""
+    parts = []
+    for name, text, messages in advice(run):
+        found = "".join(
+            f"<li>{escape(message)}: {escape(', '.join(who))}</li>"
+            for message, who in messages
+        )
+        parts.append(
+            f'<div class="card advice"><h3><span class="flag"><b>{escape(name)}</b>'
+            f"</span></h3><ul>{found}</ul>"
+            f"<p><b>What to do:</b> {escape(text)}</p></div>"
+        )
+    return f"<h3>What to look into</h3>{''.join(parts)}" if parts else ""
 
 
 def _overview(run: dict, found: list[Placement], names: list[str], key: str) -> str:
@@ -183,17 +242,23 @@ def _overview(run: dict, found: list[Placement], names: list[str], key: str) -> 
 
 
 def _pictures(run: dict, record: dict, larger: str) -> str:
-    moving, fixed = matched_pictures(
+    placed = (
         record["hm"],
         fixed_path(run),
         Similarity(np.array(record["transform"])),
         geometry(record)[1][0],
         fixed_voxel_size(run)[0],
     )
+    moving, fixed = matched_pictures(*placed)
     shown = (
         (moving, "This volume", "plain"),
         (fixed, f"The same place in {larger}", "plain"),
-        (checkerboard(moving, fixed), "Both in alternating tiles", "tiles"),
+        (checkerboard(moving, fixed), "Alternating tiles, same detail", "tiles"),
+        (
+            checkerboard(*detailed_pictures(*placed)),
+            "Alternating tiles, this volume in full detail",
+            "tiles",
+        ),
     )
     pictures = "".join(
         f'<figure><div class="{kind}">{_image(picture, -3, 3, text)}</div>'
@@ -251,7 +316,7 @@ def _section(run: dict, key: str, problems: list[str]) -> str:
             (
                 index,
                 f'<div class="card" id="{key}-{index}"><h3>{escape(p.name)}</h3>'
-                f"<div>Reliable: {_verdict(p)}{reasons}</div>"
+                f"<div>Reliable: {_verdict(p)}{reasons}</div>{_flags(p)}"
                 f"{pictures}</div>",
             )
         )
@@ -267,22 +332,28 @@ def _section(run: dict, key: str, problems: list[str]) -> str:
             f'<tr><td>{name}</td><td class="number">{position_text(p.centre)}</td>'
             f'<td class="number">{error_text(p.sideways)}</td>'
             f'<td class="number">{error_text([p.depth])}</td>'
-            f"<td>{_verdict(p)}</td><td>{_reasons(p)}</td></tr>"
+            f"<td>{_verdict(p)}</td><td>{_reasons(p)}</td><td>{_flags(p)}</td></tr>"
         )
     split = " (x / y)" if any(len(p.sideways) > 1 for p in found) else ""
     parts.append(
         '<div class="scroll"><table><thead><tr><th>Volume</th>'
         "<th>Centre x / y / z (voxels)</th>"
         f"<th>± xy{split} (Å)</th><th>± depth (Å)</th>"
-        f"<th>Reliable</th><th>What failed</th></tr></thead><tbody>{''.join(rows)}"
+        f"<th>Reliable</th><th>What failed</th>"
+        f"<th>Flags</th></tr></thead><tbody>{''.join(rows)}"
         "</tbody></table></div>"
         f'<p class="soft">{escape(LEGEND)} The centre is given in voxels of '
-        f"{escape(Path(fixed_path(run)).name)}.</p>"
+        f"{escape(Path(fixed_path(run)).name)}. Flags name known problems. They do not "
+        "change the verdict.</p>"
     )
+    parts.append(_advice(run))
+    parts.append(_similarities(run, names))
     if cards:
         parts.append(
-            "<p>The pictures are averages over depth, filtered to the same detail. "
-            "Where a placement is right, structures continue across the tile edges.</p>"
+            "<p>The first three pictures are averages over depth, filtered to the same "
+            "detail. The last one keeps every voxel of the smaller volume and averages "
+            "only a thin layer around its middle. Where a placement is right, "
+            "structures continue across the tile edges.</p>"
         )
         parts += [card for _, card in cards]
     if len(cards) < len(found):

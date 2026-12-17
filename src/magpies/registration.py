@@ -11,13 +11,17 @@ from os import PathLike
 import numpy as np
 import torch
 
+from magpies.flags import placement_flags
 from magpies.geometry import Similarity
 from magpies.io.mrc import read_volume
 from magpies.pipeline import Settings, register
+from magpies.preprocess import bandpass, fourier_resample
 from magpies.resample import volume_centre
+from magpies.residuals import patch_shifts
 
 TUNED_VOXEL = 40.0  # Å
 DEFAULT = Settings()
+PART_REACH = 400.0  # Å
 
 
 def load(
@@ -60,6 +64,16 @@ def register_files(
     skipped = slices[0] * mm_voxel[2] if slices else 0.0
     restore = Similarity.from_parameters(translation=(0, 0, skipped))
     results = []
+    run = {
+        "mm": str(fixed),
+        "mm_voxel_size": mm_voxel.tolist(),
+        "mm_shape": list(read_volume(fixed, fixed_voxel).data.shape),
+        "slices": slices,
+        "settings": asdict(settings),
+        "results": results,
+    }
+    detail = (settings.longest, settings.shortest)
+    filtered = bandpass(mm, mm_voxel / zoom, *detail, pad_depth=True)
     for path in moving:
         hm, hm_voxel = load(path, device, voxel_size=moving_voxel)
         hm = change(hm)
@@ -87,15 +101,43 @@ def register_files(
             "failed_checks": found.failed_checks,
             "widened": found.widened,
         }
+        shifts = part_shifts(
+            hm, hm_voxel / zoom, filtered, mm_voxel / zoom, found.transform, detail
+        )
+        record["part_shifts"] = (shifts * zoom).tolist()
+        record["flags"] = placement_flags(run, record)
         report(record)
         results.append(record)
-    return {
-        "mm": str(fixed),
-        "mm_voxel_size": mm_voxel.tolist(),
-        "slices": slices,
-        "settings": asdict(settings),
-        "results": results,
-    }
+    return run
+
+
+def part_shifts(
+    moving: torch.Tensor,
+    moving_voxel: np.ndarray,
+    fixed: torch.Tensor,
+    fixed_voxel: np.ndarray,
+    placement: Similarity,
+    detail: tuple[float | None, float | None],
+) -> np.ndarray:
+    """Shifts (n, 3) in Å by which the quarters of a volume would fit better.
+
+    Quarters without a clear match are left out. fixed: already filtered to detail.
+    """
+    moving, moving_voxel = fourier_resample(moving, moving_voxel, float(fixed_voxel[0]))
+    moving = bandpass(moving, moving_voxel, *detail, pad_depth=True)
+    if min(moving.shape[1:]) < 4 * PART_REACH / moving_voxel[0] + 2:
+        return np.empty((0, 3))
+    _, shifts, clear = patch_shifts(
+        moving,
+        moving_voxel,
+        fixed,
+        fixed_voxel,
+        placement,
+        patches=2,
+        depths=np.arange(-PART_REACH, PART_REACH + 1, TUNED_VOXEL),
+        reach=PART_REACH,
+    )
+    return shifts[clear]
 
 
 def _finite(value: float) -> float | None:

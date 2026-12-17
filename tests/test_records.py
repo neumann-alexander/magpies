@@ -117,7 +117,7 @@ def test_summary_shows_errors_and_failed_checks_of_every_pair(links):
         record("hm_2.mrc", (0, 0, 0), 10.0, failed=["runner_up", "score"])
     )
     chained = chain_records(hm_in_mm, mm_in_lm)
-    table, legend = summary([hm_in_mm, mm_in_lm, chained]).split("\n\n")
+    table, legend, *_ = summary([hm_in_mm, mm_in_lm, chained]).split("\n\n")
     assert "90 %" in legend
     lines = table.splitlines()
     assert len({len(line) for line in lines}) == 1
@@ -209,3 +209,40 @@ def test_scene_needs_to_know_the_magnifications(links, tmp_path):
     del links[0]["moving"]
     with pytest.raises(ValueError, match="moving"):
         scene_from_records([links[0]], tmp_path)
+
+
+def test_summary_gives_the_advice_once_for_all_volumes_with_the_same_flag(links):
+    run = links[0]
+    run["results"].append(record("hm_2.mrc", (0, 0, 0), 10.0))
+    text = summary([run])
+    assert "hm_1, hm_2: only 5 nm thick" in text
+    assert text.count("What to do:") == 1
+    assert "flags" in text.splitlines()[0] and "thin" in text.splitlines()[2]
+
+
+def test_recorded_flags_are_shown_as_they_are(links):
+    flag = {"id": "edge", "message": "ends here", "advice": "Go on."}
+    links[0]["results"][0]["flags"] = [flag]
+    assert placements(links[0])[0].flags == [flag]
+
+
+def test_chain_takes_over_the_flags_of_both_links_and_names_them(links):
+    (placed,) = chain_records(*links)["results"]
+    assert [f["message"] for f in placed["flags"]] == [
+        "HM in MM: only 5 nm thick",
+        "MM in LM: only 20 nm thick",
+    ]
+
+
+def test_chain_is_compared_with_direct_placements(links):
+    direct = run(
+        ("HM", "LM"), "lm.mrc", 100.0, record("a/hm_1.mrc", (550, 660, 770), 10.0)
+    )
+    direct["results"][0]["depth_uncertainty"] = 20.0
+    (placed,) = chain_records(*links, direct=direct)["results"]
+    assert "closure" not in [f["id"] for f in placed["flags"]]
+    direct["results"][0]["transform"][2][3] += 900
+    chained = chain_records(*links, direct=direct)
+    (placed,) = chained["results"]
+    assert "closure" in [f["id"] for f in placed["flags"]]
+    assert "closure" in summary([chained])

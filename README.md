@@ -102,20 +102,43 @@ for k, image in enumerate(read_volume("lm.mrc").data):
 | Range | Slices | Result | GPU memory |
 |---|---|---|---|
 | Left out | all 982 | stops, because the memory is not enough | more than 32 GB |
-| Wide | 240 to 740 | same place, no slower | 24 GB |
-| As used | 390 to 590 | 42 seconds | 12.5 GB |
-| Narrow, MM fits | 440 to 570 | same place | 10 GB |
-| Cuts off part of MM | 480 to 540 | same place, **no warning** | 8 GB |
-| | 390 to 500 | same place, marked unreliable | 10 GB |
-| | 515 to 560 | 40 nm off in depth, marked unreliable | 8 GB |
-| Holds less than a third of MM | 530 to 630 and three others | wrong depth, marked unreliable, 2 to 4 times slower | 9 to 12.5 GB |
+| Wide | 240 to 740 | same place, no slower | 27 GB |
+| As used | 390 to 590 | 40 seconds | 14 GB |
+| Narrow, MM fits | 440 to 570 | same place | 11 GB |
+| Cuts off part of MM | 480 to 540 | same place, reliable, but flagged `edge` | 9 GB |
+| | 390 to 500 | same place, unreliable, flagged `edge` | 11 GB |
+| | 515 to 560 | 40 nm off in depth, unreliable, flagged `edge` | 8 GB |
+| Holds less than a third of MM | 530 to 630 and three others | wrong depth, unreliable, 2 to 4 times slower | 10 to 14 GB |
 
 - **Too wide** mainly costs memory. More empty slices also add noise in which a wrong match could turn up, but that did
   not happen here.
-- **Too narrow** gives a wrong depth. Magpies does not check whether MM fits into the range. The normal checks marked
-  every wrong depth in these tests as unreliable (see `failed_checks`), but that is one volume and no guarantee.
+- **Too narrow** can give a wrong depth. The [flag](#flags) `edge` then says that MM reaches past the searched slices. If
+  the range misses MM almost entirely, the wrong place can lie fully inside it and gets no `edge` flag. The normal checks
+  marked every wrong depth in these tests as unreliable, but that is one volume and no guarantee.
 
 `register-hm-mm` has the same option for MM. We did not need it, because our MM box has only 302 slices.
+
+### Flags
+
+Besides the checks, `magpies report` names known problems and says what to do about them: a volume that reaches past the
+larger one or the searched slices (`edge`), is too thin to fix its depth (`thin`), has an uncertain depth (`depth`), or
+whose parts disagree (`distortion`). Flags do not change whether a placement counts as reliable.
+
+One more flag, `closure`, compares two independent ways from HM to LM. It needs the HM volumes placed in LM directly:
+
+```bash
+magpies register-hm-mm --mm lm.mrc --hm hm_1.mrc hm_2.mrc --slices 390 590 --out direct.json
+magpies chain --hm-in-mm hm_in_mm.json --mm-in-lm mm_in_lm.json --direct direct.json --out hm_in_lm.json
+```
+
+An example from our data, volume 008:
+
+> `closure`: the direct match differs by 59 nm in depth, expected at most 48 nm. What to do: Trust the place only as far as the
+> difference. Compare both in the viewer. [...]
+
+Without `--errors`, as above, the expected difference is too small and `closure` comes up too easily; the example used
+measured errors. If most direct matches are off in the same direction, it points to a misplaced tilt axis. All flags, their limits and how
+they did on our data: [docs/flags.md](docs/flags.md).
 
 ### Output
 
@@ -132,6 +155,7 @@ The JSON files hold one entry per volume:
 | `centre_mm_voxels` | where its centre lands, in voxels of the larger volume |
 | `spread` | estimated error in Å that 90 % of placements stay below, as `in_plane` (xy) and `depth` |
 | `reliable`, `failed_checks` | whether all checks passed, and which did not |
+| `flags` | known problems, each with `id`, `message` and `advice` |
 
 `magpies export` writes the transforms for other programs, one file per placement, such as `hm_1_in_LM.txt`.
 Both formats map the smaller volume to the larger one:

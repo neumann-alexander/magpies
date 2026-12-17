@@ -137,5 +137,8 @@ def test_registered_files_give_back_the_known_placement(pair, tmp_path, capsys):
     assert (saved["moving"], saved["fixed"]) == ("HM", "MM")
     assert found["shape"] == list(pair.hm.shape)
     assert found["spread"]["in_plane"] < 20
+    assert saved["mm_shape"] == list(pair.mm.shape)
+    assert len(found["part_shifts"]) >= 3
+    assert "distortion" not in [f["id"] for f in found["flags"]]
     assert found["reliable"] is (found["failed_checks"] == [])
     assert "hm_1" in capsys.readouterr().out

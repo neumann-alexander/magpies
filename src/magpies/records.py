@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from magpies.chain import RADIUS_90, Z_90, Link, bound_90, chain, with_in_plane
+from magpies.flags import closure_flags, group_flags, placement_flags
 from magpies.geometry import Similarity
 from magpies.io.mrc import read_volume
 from magpies.pipeline import failed_checks
@@ -23,6 +24,7 @@ LEGEND = (
     "It assumes that the right place and depth were found, which the checks test."
 )
 NOT_RECORDED = "not recorded"
+ALL = "all volumes"
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class Placement:
     depth: float | None
     reliable: bool
     failed_checks: list[str]
+    flags: list[dict]
 
 
 def fixed_path(run: dict) -> str:
@@ -93,6 +96,22 @@ def _failed_checks(run: dict, record: dict) -> list[str]:
     return failed_checks(*evidence) or [NOT_RECORDED]
 
 
+def flags_of(run: dict, record: dict) -> list[dict]:
+    """The recorded flags; for older files they are found from what they hold."""
+    if "flags" in record or "through" in run:
+        return record.get("flags", [])
+    try:
+        shape, voxel_size = geometry(record)
+        voxel = run.get("mm_voxel_size") or read_volume(run["mm"]).voxel_size
+        return placement_flags(
+            {**run, "mm_voxel_size": voxel},
+            {**record, "shape": shape, "voxel_size": voxel_size},
+            _failed_checks(run, record),
+        )
+    except (OSError, ValueError):  # the volumes are elsewhere
+        return placement_flags({}, {}, _failed_checks(run, record))
+
+
 def placements(run: dict) -> list[Placement]:
     found = []
     for r in run["results"]:
@@ -112,6 +131,7 @@ def placements(run: dict) -> list[Placement]:
                 depth,
                 r["reliable"],
                 _failed_checks(run, r),
+                flags_of(run, r),
             )
         )
     return found
@@ -162,10 +182,16 @@ def _link(record: dict, errors: dict | None, own_xy: bool) -> Link | None:
     )
 
 
-def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) -> dict:
+def chain_records(
+    hm_in_mm: dict,
+    mm_in_lm: dict,
+    errors: dict | None = None,
+    direct: dict | None = None,
+) -> dict:
     """Place every HM volume in LM through MM, with 90 % bounds in x, y and z.
 
     errors: output of scripts/measure_link_errors.py.
+    direct: the same HM volumes registered in LM without MM, to compare with.
     """
     if len(mm_in_lm["results"]) != 1:
         raise ValueError("MM in LM: expected exactly one placement")
@@ -187,6 +213,14 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
             for link, r in (("HM in MM", record), ("MM in LM", to_lm))
             for check in r.get("failed_checks", [])
         ]
+        flags = [
+            {**flag, "message": f"{link}: {flag['message']}"}
+            for link, run, r in (
+                ("HM in MM", hm_in_mm, record),
+                ("MM in LM", mm_in_lm, to_lm),
+            )
+            for flag in flags_of(run, r)
+        ]
         results.append(
             {
                 "hm": record["hm"],
@@ -199,8 +233,19 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
                 "bound90_angstrom": bound,
                 "reliable": record["reliable"] and to_lm["reliable"],
                 "failed_checks": checks,
+                "flags": flags,
             }
         )
+    common = []
+    if direct:
+        found = [
+            {**r, "shape": shape, "voxel_size": voxel_size}
+            for r in direct["results"]
+            for shape, voxel_size in [geometry(r)]
+        ]
+        single, common = closure_flags(results, found, lm_voxel[0])
+        for record, flags in zip(results, single, strict=True):
+            record["flags"] += flags
     return {
         "moving": "HM",
         "fixed": "LM",
@@ -208,6 +253,7 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
         "lm": mm_in_lm["mm"],
         "lm_voxel_size": lm_voxel,
         "measured_errors": bool(errors),
+        "flags": common,
         "results": results,
     }
 
@@ -223,6 +269,7 @@ def summary(runs: list[dict]) -> str:
             "± depth (Å)",
             "reliable",
             "failed checks",
+            "flags",
         )
     ]
     rows += [
@@ -234,6 +281,7 @@ def summary(runs: list[dict]) -> str:
             error_text([p.depth]),
             "yes" if p.reliable else "NO",
             ", ".join(p.failed_checks),
+            ", ".join(dict.fromkeys(f["id"] for f in p.flags)),
         )
         for run in runs
         for p in placements(run)
@@ -244,7 +292,23 @@ def summary(runs: list[dict]) -> str:
         "  ".join(f"{cell:<{width}}" for cell, width in zip(row, widths, strict=True))
         for row in rows
     )
-    return f"{table}\n\n{LEGEND}"
+    return "\n\n".join([f"{table}\n\n{LEGEND}", *map(_advice_text, runs)]).rstrip()
+
+
+def advice(run: dict) -> list[tuple[str, str, list]]:
+    """Every flag of a run as (id, advice, [(message, volumes)])."""
+    named = [(p.name, p.flags) for p in placements(run)]
+    return group_flags([(ALL, run.get("flags", [])), *named])
+
+
+def _advice_text(run: dict) -> str:
+    """What was noticed and what to do, or nothing."""
+    lines = []
+    for name, text, messages in advice(run):
+        lines.append(f"[{name}] in {pair(run)}")
+        lines += [f"  {', '.join(who)}: {message}" for message, who in messages]
+        lines.append(f"  What to do: {text}")
+    return "\n".join(lines)
 
 
 def scene_from_records(
