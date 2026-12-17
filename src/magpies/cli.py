@@ -78,6 +78,20 @@ def report(args) -> None:
         print(f"Wrote {args.html}", file=sys.stderr)
 
 
+def export(args) -> None:
+    from magpies.export import export_placements
+
+    runs = [_load(path) for path in args.results]
+    organiser = args.format in ("organiser", "rfi")
+    for path in export_placements(runs, args.out, organiser):
+        print(path)
+    doubtful = [
+        Path(r["hm"]).name for run in runs for r in run["results"] if not r["reliable"]
+    ]
+    if doubtful:
+        print(f"Warning: not reliable: {', '.join(doubtful)}", file=sys.stderr)
+
+
 def view(args) -> None:
     scene, results = args.scene, args.results
     if not scene:
@@ -145,8 +159,9 @@ def build_parser() -> argparse.ArgumentParser:
             type=int,
             nargs=2,
             metavar=("FIRST", "END"),
-            help=f"use only these slices of {fixed.upper()}, for example "
-            "because the rest is empty",
+            help=f"search only these slices of {fixed.upper()}, counted from 0 and "
+            "without END. Choose those that hold the sample, plus 20 to 50 on each "
+            "side (default: all, which can need more GPU memory than there is)",
         )
         added.add_argument(
             "--angle-range",
@@ -224,6 +239,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="also write a page with the table and pictures of every placement, "
         "which any browser opens; pictures need the volumes at their recorded paths",
     )
+
+    added = command(
+        "export", export, "Write the transforms for other programs, one file each."
+    )
+    added.add_argument(
+        "--results",
+        type=Path,
+        nargs="+",
+        required=True,
+        metavar="JSON",
+        help="from register-hm-mm, register-mm-lm or chain",
+    )
+    added.add_argument(
+        "--format",
+        choices=["json4x4", "organiser", "rfi"],
+        default="json4x4",
+        help="json4x4: matrix on positions (x, y, z) in Å. organiser, or rfi: text "
+        "for check_correlations_3d of the hackathon, a matrix on voxel indices "
+        "[z, y, x] as scipy's affine_transform takes it. Both map the smaller "
+        "volume to the larger one (default: json4x4)",
+    )
+    added.add_argument("--out", type=Path, required=True, metavar="FOLDER")
 
     added = command("view", view, "Look at the registered volumes in napari.")
     added.add_argument(

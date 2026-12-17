@@ -47,6 +47,12 @@ def fixed_path(run: dict) -> str:
     return run["lm"] if "lm" in run else run["mm"]
 
 
+def fixed_voxel_size(run: dict) -> list[float]:
+    """In Å; older files lack it, so ask the volume itself."""
+    stored = run.get("lm_voxel_size" if "lm" in run else "mm_voxel_size")
+    return list(stored or read_volume(fixed_path(run)).voxel_size)
+
+
 def pair(run: dict) -> str:
     """For example "HM in MM"; older files lack it, then folder names may tell."""
 
@@ -75,7 +81,7 @@ def _failed_checks(run: dict, record: dict) -> list[str]:
         )
     ]
     try:
-        voxel = run.get("mm_voxel_size") or read_volume(run["mm"]).voxel_size
+        voxel = fixed_voxel_size(run)
     except (OSError, ValueError):
         return [NOT_RECORDED]
     uncertainty = evidence[4]
@@ -165,9 +171,7 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
         raise ValueError("MM in LM: expected exactly one placement")
     (to_lm,) = mm_in_lm["results"]
     errors = errors or {}
-    lm_voxel = mm_in_lm.get("mm_voxel_size")
-    if lm_voxel is None:
-        lm_voxel = read_volume(mm_in_lm["mm"]).voxel_size
+    lm_voxel = fixed_voxel_size(mm_in_lm)
     second = _link(to_lm, errors.get("MM in LM"), own_xy=False)
     second_transform = Similarity(np.array(to_lm["transform"]))
     results = []
@@ -202,7 +206,7 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
         "fixed": "LM",
         "through": hm_in_mm["mm"],
         "lm": mm_in_lm["mm"],
-        "lm_voxel_size": list(lm_voxel),
+        "lm_voxel_size": lm_voxel,
         "measured_errors": bool(errors),
         "results": results,
     }

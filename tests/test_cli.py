@@ -9,7 +9,7 @@ from magpies import cli
 from magpies.facts import FACTS
 from magpies.geometry import Similarity
 
-COMMANDS = ["register-hm-mm", "register-mm-lm", "chain", "report", "view"]
+COMMANDS = ["register-hm-mm", "register-mm-lm", "chain", "report", "export", "view"]
 
 
 def write(path, data, voxel):

@@ -11,7 +11,7 @@ out = "results/hm_in_mm.json"
 [register-mm-lm]
 lm = "data/isonet/LowMag/warp_tiltseries/reconstruction/deconv/*.mrc"
 mm = "data/isonet/MediumMag/warp_tiltseries/reconstruction/deconv/G04_L15_ts_014_40__00Apx.mrc"
-slices = [390, 590]  # the rest of LM is empty
+slices = [390, 590]  # the sample with a margin; the rest of LM is empty
 out = "results/mm_in_lm.json"
 
 [chain]
@@ -21,6 +21,11 @@ out = "results/hm_in_lm.json"
 
 [report]
 results = ["results/hm_in_mm.json", "results/mm_in_lm.json", "results/hm_in_lm.json"]
+
+[export]
+results = ["results/hm_in_lm.json"]
+format = "organiser"
+out = "results/transforms"
 
 [view]
 results = ["results/hm_in_mm.json", "results/mm_in_lm.json"]

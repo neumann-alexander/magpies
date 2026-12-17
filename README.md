@@ -52,7 +52,7 @@ With [uv](https://docs.astral.sh/uv/), `uv sync` installs the exact versions fro
 # Place HM volumes in MM: about 10 seconds each on an RTX 4090
 magpies register-hm-mm --mm mm.mrc --hm hm_1.mrc hm_2.mrc --out hm_in_mm.json
 
-# Place MM in LM. LM is mostly empty in depth, so name the slices that hold the sample
+# Place MM in LM. LM is mostly empty in depth, so name the slices that hold the sample (see below)
 magpies register-mm-lm --lm lm.mrc --mm mm.mrc --slices 390 590 --out mm_in_lm.json
 
 # Place HM in LM through MM
@@ -60,6 +60,9 @@ magpies chain --hm-in-mm hm_in_mm.json --mm-in-lm mm_in_lm.json --out hm_in_lm.j
 
 # Table of positions, errors and failed checks, and the same as a page with pictures
 magpies report --results hm_in_mm.json mm_in_lm.json hm_in_lm.json --html report.html
+
+# One file per placement with its transform, for other programs
+magpies export --results hm_in_lm.json --format organiser --out transforms
 
 # Look at everything in napari; volumes are converted into the folder first
 magpies view --results hm_in_mm.json mm_in_lm.json --folder view
@@ -70,6 +73,49 @@ magpies view --results hm_in_mm.json mm_in_lm.json --folder view
 - Voxel sizes are read from the MRC headers. `--hm-voxel`, `--mm-voxel` and `--lm-voxel` (in Å)
   replace them.
 - Every call starts with a magpie fact. `--quiet` or `MAGPIES_QUIET=1` turns it off.
+
+### Choosing the slices of LM
+
+In LM the sample is a thin layer inside a much thicker box; most slices hold only noise.
+`--slices FIRST END` limits the search for MM to the slices with the sample. They are counted from 0, and END is not
+included. For our data we use `--slices 390 590` out of 982.
+
+**How to choose them**
+
+1. Open LM in napari or IMOD and scroll through the slices, or look at it from the side (xz).
+2. Note the first and the last slice in which you see structure, such as membranes or the edges of the lamella.
+3. Add 20 to 50 slices on each side.
+4. Check that all of MM fits in. It covers MM slices × MM voxel size / LM voxel size, here 302 × 40 Å / 140 Å = 86 slices of LM.
+
+As a cross-check, the slices with the sample usually vary more in brightness. In our LM the spread rises by about 30 %
+between slices 460 and 510:
+
+```python
+from magpies.io.mrc import read_volume
+
+for k, image in enumerate(read_volume("lm.mrc").data):
+    print(k, image.std())
+```
+
+**What happens with other ranges.** Tested with our MM, which covers LM slices 471 to 556, on a GPU with 32 GB:
+
+| Range | Slices | Result | GPU memory |
+|---|---|---|---|
+| Left out | all 982 | stops, because the memory is not enough | more than 32 GB |
+| Wide | 240 to 740 | same place, no slower | 24 GB |
+| As used | 390 to 590 | 42 seconds | 12.5 GB |
+| Narrow, MM fits | 440 to 570 | same place | 10 GB |
+| Cuts off part of MM | 480 to 540 | same place, **no warning** | 8 GB |
+| | 390 to 500 | same place, marked unreliable | 10 GB |
+| | 515 to 560 | 40 nm off in depth, marked unreliable | 8 GB |
+| Holds less than a third of MM | 530 to 630 and three others | wrong depth, marked unreliable, 2 to 4 times slower | 9 to 12.5 GB |
+
+- **Too wide** mainly costs memory. More empty slices also add noise in which a wrong match could turn up, but that did
+  not happen here.
+- **Too narrow** gives a wrong depth. Magpies does not check whether MM fits into the range. The normal checks marked
+  every wrong depth in these tests as unreliable (see `failed_checks`), but that is one volume and no guarantee.
+
+`register-hm-mm` has the same option for MM. We did not need it, because our MM box has only 302 slices.
 
 ### Output
 
@@ -86,6 +132,15 @@ The JSON files hold one entry per volume:
 | `centre_mm_voxels` | where its centre lands, in voxels of the larger volume |
 | `spread` | estimated error in Å that 90 % of placements stay below, as `in_plane` (xy) and `depth` |
 | `reliable`, `failed_checks` | whether all checks passed, and which did not |
+
+`magpies export` writes the transforms for other programs, one file per placement, such as `hm_1_in_LM.txt`.
+Both formats map the smaller volume to the larger one:
+
+- `json4x4`: the matrix from the table above, on positions (x, y, z) in Å, with file names, voxel sizes and reliability.
+- `organiser` (or `rfi`): text for the hackathon's `check_correlations_3d`. The matrix works on array indices
+  [z, y, x] instead of Å, so it contains the voxel sizes and only fits the volumes it was made for. SciPy can
+  use it directly to cut the matching place out of the larger volume:
+  `affine_transform(lm, np.loadtxt("hm_1_in_LM.txt"), output_shape=hm.shape)`.
 
 A chained file has `centre_lm_voxels` and `bound90_angstrom` (x, y, z) instead. Without further input
 `chain` uses `spread` for both steps, which makes the bounds too small.

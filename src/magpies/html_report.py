@@ -19,6 +19,7 @@ from magpies.records import (
     Placement,
     error_text,
     fixed_path,
+    fixed_voxel_size,
     geometry,
     pair,
     placements,
@@ -131,15 +132,10 @@ def _reasons(placement: Placement) -> str:
     return escape("; ".join(words))
 
 
-def _voxel(stored: list[float] | None) -> float | None:
-    return float(stored[0]) if stored else None
-
-
 def _overview(run: dict, found: list[Placement], names: list[str], key: str) -> str:
     """The larger volume from above, with the outline of every placed volume."""
     path = fixed_path(run)
-    stored = run.get("lm_voxel_size" if "lm" in run else "mm_voxel_size")
-    fixed = read_volume(path, _voxel(stored))
+    fixed = read_volume(path, fixed_voxel_size(run)[0])
     depths, outlines = [], []
     for record in run["results"]:
         shape, voxel = geometry(record)
@@ -187,13 +183,12 @@ def _overview(run: dict, found: list[Placement], names: list[str], key: str) -> 
 
 
 def _pictures(run: dict, record: dict, larger: str) -> str:
-    stored = run.get("lm_voxel_size" if "lm" in run else "mm_voxel_size")
     moving, fixed = matched_pictures(
         record["hm"],
         fixed_path(run),
         Similarity(np.array(record["transform"])),
-        _voxel(record.get("voxel_size")),
-        _voxel(stored),
+        geometry(record)[1][0],
+        fixed_voxel_size(run)[0],
     )
     shown = (
         (moving, "This volume", "plain"),
