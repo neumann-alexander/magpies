@@ -258,8 +258,6 @@ uv run pytest -m ''    # with the slow tests
 - What we tried and why: [docs/search-log.md](docs/search-log.md). Facts about the dataset:
   [docs/data.md](docs/data.md). More about the viewer: [docs/viewer.md](docs/viewer.md).
 
-## Team and license
-
-Team **Mag Pies**: Dr. Alexander Neumann.
+## License
 
 Released under the [MIT license](LICENSE). The tomograms have their own license, see Results.
