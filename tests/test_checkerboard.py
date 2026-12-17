@@ -76,3 +76,24 @@ def test_tiles_alternate(volumes):
             y, x = int((row + 0.5) * height / 4), int((column + 0.5) * width / 4)
             source = pair.high if (row + column) % 2 == 0 else pair.around
             assert board[z, y, x] == source[z, y, x]
+
+
+def test_full_detail_keeps_the_fine_structures_of_the_high_volume_only(volumes):
+    high, around = volumes
+    matched, full = (
+        filtered_pair(high, TRUTH, around, Similarity.identity(), matched=m)
+        for m in (True, False)
+    )
+
+    def finest(image, scale):
+        step = round(20 / scale[2])  # compare steps of the same length
+        return np.nanstd(np.diff(image[:, :, ::step], axis=2))
+
+    assert finest(full.high, full.scale) > 2 * finest(matched.high, matched.scale)
+    assert finest(full.around, full.scale) < 1.5 * finest(matched.around, matched.scale)
+
+
+def test_full_detail_uses_every_pixel_of_the_high_volume(volumes):
+    high, around = volumes
+    pair = filtered_pair(high, TRUTH, around, Similarity.identity(), matched=False)
+    assert pair.scale[2] < 1.5 * FINE[0]

@@ -58,8 +58,8 @@ magpies register-mm-lm --lm lm.mrc --mm mm.mrc --slices 390 590 --out mm_in_lm.j
 # Place HM in LM through MM
 magpies chain --hm-in-mm hm_in_mm.json --mm-in-lm mm_in_lm.json --out hm_in_lm.json
 
-# Table of positions, errors and failed checks
-magpies report --results hm_in_mm.json mm_in_lm.json hm_in_lm.json
+# Table of positions, errors and failed checks, and the same as a page with pictures
+magpies report --results hm_in_mm.json mm_in_lm.json hm_in_lm.json --html report.html
 
 # Look at everything in napari; volumes are converted into the folder first
 magpies view --results hm_in_mm.json mm_in_lm.json --folder view
@@ -72,6 +72,10 @@ magpies view --results hm_in_mm.json mm_in_lm.json --folder view
 - Every call starts with a magpie fact. `--quiet` or `MAGPIES_QUIET=1` turns it off.
 
 ### Output
+
+`report.html` shows every placement on the larger volume, the table with failed checks in plain words, and
+each volume next to the place where it was put. It is a single file for any browser; print it to get
+a PDF. The pictures need the volumes at the paths stored in the JSON files; without them only the table is shown.
 
 The JSON files hold one entry per volume:
 
@@ -92,21 +96,24 @@ A chained file has `centre_lm_voxels` and `bound90_angstrom` (x, y, z) instead. 
 **Real data.** 14 HM volumes, one MM and one LM volume from the Zenodo community
 [vcc01](https://zenodo.org/communities/vcc01/records) (CC BY 4.0).
 
+These are the results after correcting the tilt axis of LM, MM and HM 006. Comparing the magnifications had
+shown that it was misplaced in their reconstructions, by 500 nm in LM and 97 nm the other way in MM,
+which bends every structure into an arc ([how we found it](docs/hierarchy.md#cause-a-misplaced-tilt-axis)).
+
 | | Result |
 |---|---|
-| HM in MM | all 14 placed, 12 of them reliable |
-| Not reliable | 001 and 010: each fits two depths; the sample may be distorted at 010 (not proven) |
-| Independent check in xy | 13 of 14 agree within 10 nm with the positions predicted from the microscope's image shift |
-| Mirrored HM volumes (false-match control) | 0 of 14 accepted |
-| Estimated error in xy, HM in MM | 3 to 13 Å |
-| 90 % bounds of HM in LM | 9 to 10 nm in x, 4 to 7 nm in y (one LM voxel is 14 nm) |
-| HM matched with LM directly, without MM | 13 of 14 within 23 nm of the chained position in xy |
+| HM in MM | all 14 placed, and all 14 pass the automatic checks |
+| Estimated error, HM in MM | 2 to 7 Å in xy, 3 to 14 Å in depth |
+| Independent check in xy | 13 of 14 agree within 8 nm with the positions predicted from the microscope's image shift; 001 is 63 nm off, probably because its first image was displaced |
+| 90 % bounds of HM in LM | 6 to 7 nm in x, 7 nm in y, 15 to 23 nm in depth (one LM voxel is 14 nm) |
+| HM matched with LM directly, without MM | 13 of 14 within 10 nm of the chained position in xy; in depth 3 nm apart on average, 42 nm RMS |
 
-- The 12 of 14 include a judgement by hand, from the depth profiles of separate parts of each
-  volume. The automatic checks also flag 004 and 005, so they accept 10 of 14.
-- These placements use volumes we rebuilt from the tilt images: MM with twice the depth, because the
-  supplied one cuts off about half of the sample, and HM 256 nm thick instead of 75 nm, because thin volumes
-  often fit several depths. With the supplied volumes, expect more wrong or uncertain depths.
+- **With the supplied tilt axis,** 12 of 14 were reliable (10 by the automatic checks alone). The bounds in LM were 9 to 10 nm
+  in x, 4 to 7 nm in y and 33 to 40 nm in depth, and the direct matches lay 143 nm higher on average.
+- False-match control, also with the supplied axis: 0 of 14 mirrored HM volumes were accepted.
+- Both use volumes we rebuilt from the tilt images: MM with twice the depth, because the supplied one cuts off about
+  half of the sample, and thicker HM volumes, because 75 nm thin ones often fit several depths. With the
+  volumes as supplied, expect more wrong or uncertain depths.
 
 **Synthetic data** with known answers. On target means within 40 Å in xy and 80 Å in depth.
 
@@ -123,9 +130,10 @@ estimate](docs/uncertainty.md).
 
 ## Limitations
 
-- **The depth of MM in LM is uncertain.** Several signs suggest that MM sits 130 to 190 nm too low, but
-  the fine detail fits best where it is, and a trial 150 nm higher looked worse. The 90 % bounds in depth
-  (33 to 40 nm) cover random errors only and are too small. [Details](docs/hierarchy.md#why-the-depth-in-lm-is-uncertain)
+- **Depth in LM is the weakest direction.** Most direct matches agree with the chain in depth, but 006, 008 and 015
+  differ by 59 to 100 nm. Direct matching is coarse in depth, so it cannot say which is right.
+- **Tilt axes are not corrected automatically.** If structures look like arcs from the side, measure the axis with
+  `scripts/data/correct_tilt_axis.py` and rebuild the volume with WARP first.
 - **The error estimate cannot detect a wrong depth.** It describes the surroundings of the place that was
   found. It is also somewhat too small, usually within a factor of two.
 - **Faint structures** are risky: about 1 in 10 accepted placements was off in depth in synthetic tests.

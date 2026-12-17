@@ -6,7 +6,13 @@ import pytest
 
 from magpies.chain import RADIUS_90, Z_90
 from magpies.geometry import Similarity
-from magpies.records import chain_records, scene_from_records, summary
+from magpies.records import (
+    chain_records,
+    pair,
+    placements,
+    scene_from_records,
+    summary,
+)
 from magpies.scene import Result, Scene
 
 
@@ -111,13 +117,48 @@ def test_summary_shows_errors_and_failed_checks_of_every_pair(links):
         record("hm_2.mrc", (0, 0, 0), 10.0, failed=["runner_up", "score"])
     )
     chained = chain_records(hm_in_mm, mm_in_lm)
-    lines = summary([hm_in_mm, mm_in_lm, chained]).splitlines()
+    table, legend = summary([hm_in_mm, mm_in_lm, chained]).split("\n\n")
+    assert "90 %" in legend
+    lines = table.splitlines()
     assert len({len(line) for line in lines}) == 1
     assert len(lines) == 2 + 2 + 1 + 2
     assert "hm_1" in lines[2] and "HM in MM" in lines[2] and "yes" in lines[2]
     assert "NO" in lines[3] and "runner_up, score" in lines[3]
     assert "MM in LM" in lines[4]
     assert "HM in LM" in lines[5]
+
+
+def test_older_records_take_the_pair_from_the_folder_names(links):
+    old = links[0]
+    del old["moving"], old["fixed"]
+    assert pair(old) == "? in ?"
+    old["mm"] = "data/MediumMag/high/ts_014.mrc"
+    old["results"][0]["hm"] = "data/HighMag/ts_001.mrc"
+    assert pair(old) == "HM in MM"
+
+
+@pytest.mark.parametrize(
+    ("voxel", "expected"),
+    [
+        (40.0, ["runner_up", "depth_uncertainty"]),
+        (140.0, ["runner_up"]),  # the limit for the depth grows with the voxel size
+        (None, ["not recorded"]),
+    ],
+)
+def test_older_records_repeat_the_checks_from_the_scores(links, voxel, expected):
+    run, weak = links[0], links[0]["results"][0]
+    run["mm_voxel_size"] = voxel and [voxel] * 3
+    del weak["failed_checks"]
+    weak |= {
+        "reliable": False,
+        "runner_up": 0.9,
+        "score": 0.3,
+        "depth_rival": 0.1,
+        "projection_score": 0.5,
+        "depth_uncertainty": 200.0,
+        "halves_agreement": 1.0,
+    }
+    assert placements(run)[0].failed_checks == expected
 
 
 def test_summary_copes_with_missing_estimates(links):

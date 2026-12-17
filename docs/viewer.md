@@ -19,6 +19,9 @@ In the panel on the right:
   70 nm in LM. If a membrane makes a step at a tile edge, the volume is misplaced there. Switch
   **Result** to compare placements. HM is only about 43 LM voxels wide, so HM with LM shows just the
   largest structures, such as the ice in 002 and 006.
+- **Detail** sets how the checkerboard is filtered. "matched" filters both volumes to the same detail
+  and is the one to judge a placement with. "full" keeps the fine detail of the **Go to** volume, which
+  shows what it adds. It takes about 6 s with MM and 35 s with LM. MM in LM is too large for that and keeps half its sampling in x and y.
 
 To compare results, use **Go to** first and then switch **Result**: choosing
 **Go to** again centres on the moved box, which hides the jump.

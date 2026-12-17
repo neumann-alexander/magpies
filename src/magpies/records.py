@@ -1,7 +1,9 @@
 """Chain, summarise and show the records that registration.py describes."""
 
 import json
+import re
 import shutil
+from dataclasses import dataclass
 from os import PathLike
 from pathlib import Path
 
@@ -10,12 +12,116 @@ import numpy as np
 from magpies.chain import RADIUS_90, Z_90, Link, bound_90, chain, with_in_plane
 from magpies.geometry import Similarity
 from magpies.io.mrc import read_volume
+from magpies.pipeline import failed_checks
 from magpies.pyramid import write_pyramid
+from magpies.registration import TUNED_VOXEL
 from magpies.resample import volume_centre
 from magpies.scene import Result
 
+LEGEND = (
+    "± is the estimated error: about 90 % of placements should be closer than this.\n"
+    "It assumes that the right place and depth were found, which the checks test."
+)
+NOT_RECORDED = "not recorded"
 
-def _geometry(record: dict) -> tuple[list[int], list[float]]:
+
+@dataclass(frozen=True)
+class Placement:
+    """What a report says about one volume; errors in Å, None if there is no estimate.
+
+    centre: in voxels of the larger volume.
+    sideways: the error in xy as one distance, or separately for x and y.
+    """
+
+    name: str
+    pair: str
+    centre: list[float]
+    sideways: list[float | None]
+    depth: float | None
+    reliable: bool
+    failed_checks: list[str]
+
+
+def fixed_path(run: dict) -> str:
+    """File of the larger volume."""
+    return run["lm"] if "lm" in run else run["mm"]
+
+
+def pair(run: dict) -> str:
+    """For example "HM in MM"; older files lack it, then folder names may tell."""
+
+    def level(key, path):
+        named = re.findall(r"(high|medium|low)[ _-]?mag", str(path).lower())
+        guess = {"high": "HM", "medium": "MM", "low": "LM"}[named[-1]] if named else "?"
+        return run.get(key, guess)
+
+    first = run["results"][0]["hm"] if run["results"] else ""
+    return f"{level('moving', first)} in {level('fixed', fixed_path(run))}"
+
+
+def _failed_checks(run: dict, record: dict) -> list[str]:
+    """The recorded checks; for older files they are repeated from the scores."""
+    if record["reliable"] or "failed_checks" in record:
+        return record.get("failed_checks", [])
+    evidence = [
+        record.get(key)
+        for key in (
+            "runner_up",
+            "score",
+            "depth_rival",
+            "projection_score",
+            "depth_uncertainty",
+            "halves_agreement",
+        )
+    ]
+    try:
+        voxel = run.get("mm_voxel_size") or read_volume(run["mm"]).voxel_size
+    except (OSError, ValueError):
+        return [NOT_RECORDED]
+    uncertainty = evidence[4]
+    evidence[4] = (
+        np.inf if uncertainty is None else uncertainty / voxel[0] * TUNED_VOXEL
+    )
+    if None in evidence:
+        return [NOT_RECORDED]
+    return failed_checks(*evidence) or [NOT_RECORDED]
+
+
+def placements(run: dict) -> list[Placement]:
+    found = []
+    for r in run["results"]:
+        if "bound90_angstrom" in r:
+            *sideways, depth = r["bound90_angstrom"] or (None, None)
+            centre = r["centre_lm_voxels"]
+        else:
+            spread = r.get("spread") or {}
+            sideways, depth = [spread.get("in_plane")], spread.get("depth")
+            centre = r["centre_mm_voxels"]
+        found.append(
+            Placement(
+                Path(r["hm"]).stem,
+                pair(run),
+                centre,
+                sideways,
+                depth,
+                r["reliable"],
+                _failed_checks(run, r),
+            )
+        )
+    return found
+
+
+def position_text(values: list[float]) -> str:
+    return " / ".join(f"{v:.1f}" for v in values)
+
+
+def error_text(values: list[float | None]) -> str:
+    return " / ".join(
+        "?" if v is None else "<1" if v < 1 else f"{v:.0f}" for v in values
+    )
+
+
+def geometry(record: dict) -> tuple[list[int], list[float]]:
     """Shape and voxel size; older records lack them, so ask the volume itself."""
     if "shape" in record:
         return record["shape"], record["voxel_size"]
@@ -43,7 +149,7 @@ def _link(record: dict, errors: dict | None, own_xy: bool) -> Link | None:
         covariance = np.diag([sideways, sideways, (depth / Z_90) ** 2])
     return Link(
         Similarity(np.array(record["transform"])),
-        volume_centre(*_geometry(record)),
+        volume_centre(*geometry(record)),
         covariance,
         errors.get("rotation_sd_deg", (0.0,) * 3) if errors else (0.0,) * 3,
         errors.get("scale_sd", 0.0) if errors else 0.0,
@@ -68,7 +174,8 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
     for record in hm_in_mm["results"]:
         first = _link(record, errors.get("HM in MM"), own_xy=True)
         transform = second_transform @ Similarity(np.array(record["transform"]))
-        centre = transform.apply([volume_centre(*_geometry(record))])[0]
+        shape, voxel_size = geometry(record)
+        centre = transform.apply([volume_centre(shape, voxel_size)])[0]
         known = first is not None and second is not None
         bound = bound_90(chain(first, second).covariance).tolist() if known else None
         checks = [
@@ -79,6 +186,8 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
         results.append(
             {
                 "hm": record["hm"],
+                "shape": list(shape),
+                "voxel_size": list(voxel_size),
                 "transform": transform.matrix.tolist(),
                 "centre_angstrom": centre.tolist(),
                 "centre_lm_voxels": (centre / lm_voxel).tolist(),
@@ -93,6 +202,7 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
         "fixed": "LM",
         "through": hm_in_mm["mm"],
         "lm": mm_in_lm["mm"],
+        "lm_voxel_size": list(lm_voxel),
         "measured_errors": bool(errors),
         "results": results,
     }
@@ -100,15 +210,6 @@ def chain_records(hm_in_mm: dict, mm_in_lm: dict, errors: dict | None = None) ->
 
 def summary(runs: list[dict]) -> str:
     """One line per placement: position, 90 % errors and whether to trust it."""
-
-    def text(values):
-        return " / ".join(f"{v:.1f}" for v in values)
-
-    def error(values):
-        return " / ".join(
-            "?" if v is None else "<1" if v < 1 else f"{v:.0f}" for v in values
-        )
-
     rows = [
         (
             "volume",
@@ -120,32 +221,26 @@ def summary(runs: list[dict]) -> str:
             "failed checks",
         )
     ]
-    for run in runs:
-        for r in run["results"]:
-            if "bound90_angstrom" in r:
-                *sideways, depth = r["bound90_angstrom"] or (None, None)
-                centre = r["centre_lm_voxels"]
-            else:
-                spread = r.get("spread") or {}
-                sideways, depth = [spread.get("in_plane")], spread.get("depth")
-                centre = r["centre_mm_voxels"]
-            rows.append(
-                (
-                    Path(r["hm"]).stem,
-                    f"{run.get('moving', '?')} in {run.get('fixed', '?')}",
-                    text(centre),
-                    error(sideways),
-                    error([depth]),
-                    "yes" if r["reliable"] else "NO",
-                    ", ".join(r.get("failed_checks", [])),
-                )
-            )
+    rows += [
+        (
+            p.name,
+            p.pair,
+            position_text(p.centre),
+            error_text(p.sideways),
+            error_text([p.depth]),
+            "yes" if p.reliable else "NO",
+            ", ".join(p.failed_checks),
+        )
+        for run in runs
+        for p in placements(run)
+    ]
     widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
     rows.insert(1, tuple("-" * width for width in widths))
-    return "\n".join(
+    table = "\n".join(
         "  ".join(f"{cell:<{width}}" for cell, width in zip(row, widths, strict=True))
         for row in rows
     )
+    return f"{table}\n\n{LEGEND}"
 
 
 def scene_from_records(

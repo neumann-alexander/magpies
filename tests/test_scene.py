@@ -74,3 +74,9 @@ def test_partner_is_the_volume_registered_to_or_the_reference():
     assert result.partner("LM", reference="LM") is None
     assert result.partner("HM_02") is None
     assert result.partner("HM_02", reference="LM") is None
+
+
+def test_volume_gives_the_wanted_reconstruction_or_the_one_it_has(scene_file):
+    volume = Scene.load(scene_file).volumes["MM"]
+    assert volume.available("WARP") == "WARP"
+    assert volume.available("IsoNet") == "WARP"

@@ -17,6 +17,10 @@ class SceneVolume:
     level: str
     images: dict[str, Path]
 
+    def available(self, reconstruction: str) -> str:
+        """The wanted reconstruction, or the first other one if it does not exist."""
+        return reconstruction if reconstruction in self.images else min(self.images)
+
 
 @dataclass(frozen=True)
 class Scene:

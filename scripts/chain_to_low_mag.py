@@ -165,7 +165,8 @@ def draw(path, lm, mm_outline, outlines, rows, slices, direct_variance):
         )
     side.set_xticks(range(len(names)), [n[3:] for n in names])
     side.set_title(
-        "Depth of the centres with 90 % bounds (orange: second possible depth)",
+        "Depth of the centres with 90 % bounds"
+        + (" (orange: second possible depth)" if any(r["note"] for r in rows) else ""),
         loc="left",
         fontsize=12,
     )

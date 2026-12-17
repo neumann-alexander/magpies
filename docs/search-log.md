@@ -9,6 +9,9 @@ failures must be flagged.
 
 ## Where things stand
 
+These results are for volumes with the supplied tilt axis. With the corrected axis all 14 HM volumes pass the
+automatic checks, see [hierarchy.md](hierarchy.md).
+
 - All 14 HM volumes and MM in LM are placed from the images alone.
 - 12 of 14 HM placements are marked reliable. 001 and 010 are not, because of their depth.
   These flags were set by hand from the depth check below. The automatic rule also flags 004

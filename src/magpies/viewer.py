@@ -9,7 +9,7 @@ from pathlib import Path
 
 import napari
 import numpy as np
-from magicgui.widgets import CheckBox, ComboBox, Container
+from magicgui.widgets import CheckBox, ComboBox, Container, Label
 from vispy.gloo import gl
 
 from magpies.cache import CachedLevel
@@ -21,6 +21,7 @@ from magpies.scene import Result, Scene
 
 DRAW_ORDER = ["LM", "MM", "HM"]
 TILES = 5
+MATCHED, FULL = "matched (fair comparison)", "full (each at its own detail)"
 REGISTERED_TO, REFERENCE = "volume it is registered to", "reference volume"
 COLOURS = {"LM": "white", "MM": "orange", "HM": "cyan"}
 
@@ -50,6 +51,9 @@ class SceneViewer:
             choices=[REGISTERED_TO, f"{REFERENCE} ({scene.reference})"],
         )
         self.partner.changed.connect(self.show_board)
+        self.detail = ComboBox(label="Detail", choices=[MATCHED, FULL])
+        self.detail.changed.connect(self.show_board)
+        self.note = Label(value="")
         self.result.changed.connect(self.show)
         self.reconstruction.changed.connect(self.show)
         self.volume.changed.connect(self.go_to)
@@ -61,6 +65,8 @@ class SceneViewer:
                 self.overlay,
                 self.board,
                 self.partner,
+                self.detail,
+                self.note,
             ]
         )
         self.viewer.window.add_dock_widget(self.controls, name="Magpies", area="right")
@@ -83,12 +89,10 @@ class SceneViewer:
         for name, volume in sorted(
             self.scene.volumes.items(), key=lambda v: DRAW_ORDER.index(v[1].level)
         ):
-            path = volume.images.get(self.reconstruction.value)
-            transform = result.to_reference(name, self.scene.reference)
-            if path is None or transform is None:
+            if result.to_reference(name, self.scene.reference) is None:
                 missing.append(name)
                 continue
-            pyramid = _open(path)
+            pyramid, transform = self._placed(name)
             view = reslice(pyramid, transform)
             self.viewer.add_image(
                 view.levels,
@@ -129,7 +133,15 @@ class SceneViewer:
             self.viewer.layers.remove(layer)
         self.colour()
         self.viewer.dims.axis_labels = ("z", "y", "x")
-        self.viewer.status = f"not shown: {', '.join(missing)}" if missing else ""
+        wanted = self.reconstruction.value
+        notes = [
+            f"{name} has no {wanted} version:\nshowing {v.available(wanted)}"
+            for name, v in self.scene.volumes.items()
+            if name in names and v.available(wanted) != wanted
+        ]
+        if missing:
+            notes.append("No position, not shown:\n" + ", ".join(missing))
+        self.shown_note = "\n".join(notes)
         if old:
             self.viewer.camera.center, self.viewer.camera.zoom = camera
             self.viewer.dims.point = point
@@ -165,7 +177,11 @@ class SceneViewer:
         moving, result = self.volume.value, self.results[self.result.value]
         direct = self.partner.value == REGISTERED_TO
         fixed = result.partner(moving, None if direct else self.scene.reference)
-        if not self.board.value or not {moving, fixed} <= self.centres.keys():
+        self.note.value = self.shown_note
+        if not self.board.value:
+            return
+        if fixed == moving or not {moving, fixed} <= self.centres.keys():
+            self.note.value += f"\nNo checkerboard: nothing to compare {moving} with"
             return
         around, around_to_reference = self._placed(fixed)
         pair = filtered_pair(
@@ -173,6 +189,7 @@ class SceneViewer:
             around,
             around_to_reference,
             depth=5 * around.voxel_size[2],
+            matched=self.detail.value == MATCHED,
         )
         self.viewer.add_image(
             tiles(pair, TILES),
@@ -203,7 +220,8 @@ class SceneViewer:
 
     def _placed(self, name: str) -> tuple[Pyramid, Similarity]:
         result = self.results[self.result.value]
-        path = self.scene.volumes[name].images[self.reconstruction.value]
+        volume = self.scene.volumes[name]
+        path = volume.images[volume.available(self.reconstruction.value)]
         return _open(path), result.to_reference(name, self.scene.reference)
 
 

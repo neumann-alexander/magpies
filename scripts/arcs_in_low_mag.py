@@ -105,7 +105,7 @@ def main():
         print(name, "drift in x per slice", moved[::4, 1].round(2).tolist(),
               "in y", moved[::4, 0].round(2).tolist())  # fmt: skip
     drifts.axhline(0, color="#666666", linewidth=0.8)
-    drifts.set_title("Features drift in opposite directions", loc="left", fontsize=12)
+    drifts.set_title("Sideways drift of features", loc="left", fontsize=12)
     drifts.set(xlabel="LM slice", ylabel="drift in x per slice (LM voxels)")
 
     profiles = figure.add_subplot(grid[1, 1])

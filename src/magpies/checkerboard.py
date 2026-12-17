@@ -1,6 +1,6 @@
 """Alternate tiles of two registered volumes, to judge a placement by eye.
 
-Both volumes are cut on the same grid and filtered to the detail they share. A
+Both volumes are cut on the same grid and usually filtered to the detail they share. A
 misplaced volume then shows as a step wherever a membrane crosses a tile edge.
 """
 
@@ -15,6 +15,7 @@ from magpies.reslice import resample, reslice
 
 # Band of structures to keep, in voxels of the coarser volume.
 FINEST, COARSEST = 0.75, 6.0
+LARGEST = 5e7  # voxels of a volume that is filtered in full detail
 
 
 @dataclass(frozen=True)
@@ -33,18 +34,31 @@ def filtered_pair(
     around: Pyramid,
     around_to_reference: Similarity,
     depth: float = 200.0,
+    matched: bool = True,
 ) -> Pair:
-    """Cut both volumes on the grid of the high one, averaging over depth Å."""
+    """Cut both volumes on the grid of the high one, averaging over depth Å.
+
+    matched=False keeps the fine detail of the high volume and averages it over only
+    five of its slices.
+    """
     view = reslice(high, high_to_reference)
     # The shared detail is coarser than the high volume: half its x and y is enough.
-    level = min(1, len(view.levels) - 1)
+    full = not matched and np.prod(view.levels[0].shape) <= LARGEST
+    level = 0 if full else min(1, len(view.levels) - 1)
     grid = view.levels[level]
     scale = view.scale * [1, 2**level, 2**level]
     translate = view.translate + (scale - view.scale) / 2
     other = resample(around, around_to_reference, scale, translate, grid.shape)
     coarse = around.voxel_size.max() * around_to_reference.scale / scale
-    high_image, around_image = (
-        _filter(np.asarray(image), coarse, depth / scale[0]) for image in (grid, other)
+    slices = depth / scale[0]
+    high_image = _filter(
+        np.asarray(grid),
+        FINEST * coarse * matched,
+        COARSEST * coarse,
+        slices if matched else 5,
+    )
+    around_image = _filter(
+        np.asarray(other), FINEST * coarse, COARSEST * coarse, slices
     )
     return Pair(high_image, around_image, scale, translate)
 
@@ -58,12 +72,14 @@ def tiles(pair: Pair, count: int) -> np.ndarray:
     return board
 
 
-def _filter(image: np.ndarray, coarse: np.ndarray, depth: float) -> np.ndarray:
-    """Band-pass, average over depth and scale to unit contrast."""
+def _filter(
+    image: np.ndarray, finest: np.ndarray, coarsest: np.ndarray, depth: float
+) -> np.ndarray:
+    """Band-pass, average over depth slices and scale to unit contrast."""
     outside = np.isnan(image)
     image = np.where(outside, np.nanmean(image), image)
-    image = gaussian_filter(image, FINEST * coarse) - gaussian_filter(
-        image, COARSEST * coarse, truncate=2
+    image = gaussian_filter(image, finest) - gaussian_filter(
+        image, coarsest, truncate=2
     )
     image = uniform_filter1d(image, max(round(depth), 1), axis=0)
     image[outside] = np.nan

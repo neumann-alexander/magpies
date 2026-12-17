@@ -9,33 +9,11 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import torch
 
 from magpies.geometry import Similarity
-from magpies.io.mrc import read_volume
-from magpies.preprocess import bandpass, fourier_resample
-from magpies.resample import resample
+from magpies.pictures import TILES, checkerboard, matched_pictures
 
 COLUMNS = 7
-TILES = 5
-
-
-def load(path):
-    volume = read_volume(path)
-    return torch.as_tensor(np.array(volume.data, dtype=np.float32)), volume.voxel_size
-
-
-def picture(volume, voxel):
-    """Band-passed depth projection; a spread of one makes pictures comparable."""
-    longest, shortest = 30 * voxel[0], 2.5 * voxel[0]
-    image = bandpass(volume.mean(0), voxel[:2], longest, shortest).numpy()
-    return image / image.std()
-
-
-def checkerboard(hm, mm):
-    """HM in every other tile, MM in between."""
-    y, x = (np.arange(n) * TILES // n for n in hm.shape)
-    return np.where((y[:, None] + x) % 2 == 0, hm, mm)
 
 
 def grid(rows, columns):
@@ -63,17 +41,14 @@ def main():
     parser.add_argument("out", type=Path, help="folder for the pictures")
     args = parser.parse_args()
     run = json.loads(args.registration.read_text())
-    mm, mm_voxel = load(run["mm"])
     columns = min(COLUMNS, len(run["results"]))
     rows = int(np.ceil(len(run["results"]) / columns))
     pairs, pair_axes = grid(2 * rows, columns)
     boards, board_axes = grid(rows, columns)
     for index, result in enumerate(run["results"]):
         row, column = divmod(index, columns)
-        hm, hm_voxel = fourier_resample(*load(result["hm"]), mm_voxel[0])
         transform = Similarity(np.array(result["transform"]))
-        part = resample(mm, mm_voxel, hm.shape, hm_voxel, transform)
-        high, medium = picture(hm, hm_voxel), picture(part, hm_voxel)
+        high, medium = matched_pictures(result["hm"], run["mm"], transform)
         show(pair_axes[2 * row, column], high)
         show(pair_axes[2 * row + 1, column], medium)
         board = board_axes[row, column]

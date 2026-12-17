@@ -65,7 +65,17 @@ def chain(args) -> None:
 def report(args) -> None:
     from magpies.records import summary
 
-    print(summary([_load(path) for path in args.results]))
+    runs = [_load(path) for path in args.results]
+    print(summary(runs))
+    if args.html:
+        from magpies.html_report import html_report
+
+        page, problems = html_report(runs)
+        args.html.parent.mkdir(parents=True, exist_ok=True)
+        args.html.write_text(page, encoding="utf-8")
+        for problem in problems:
+            print(f"No picture: {problem}", file=sys.stderr)
+        print(f"Wrote {args.html}", file=sys.stderr)
 
 
 def view(args) -> None:
@@ -206,6 +216,13 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="JSON",
         help="from any of the other commands",
+    )
+    added.add_argument(
+        "--html",
+        type=Path,
+        metavar="FILE",
+        help="also write a page with the table and pictures of every placement, "
+        "which any browser opens; pictures need the volumes at their recorded paths",
     )
 
     added = command("view", view, "Look at the registered volumes in napari.")
