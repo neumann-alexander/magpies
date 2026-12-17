@@ -147,9 +147,14 @@ they did on our data: [docs/flags.md](docs/flags.md).
 each volume next to the place where it was put. It is a single file for any browser; print it to get
 a PDF. The pictures need the volumes at the paths stored in the JSON files; without them only the table is shown.
 
-Two examples from our data: [HM in MM](examples/reports/hm_in_mm.html) and
-[HM in LM through MM](examples/reports/hm_in_lm_chained.html). GitHub shows only their source, so download them and
-open them in a browser.
+Two examples from our data, each with HM in MM, MM in LM and HM in LM:
+
+- [Our final result](examples/reports/report_axis_corrected.html): rebuilt volumes with the corrected tilt axis.
+  All 14 HM volumes are placed reliably.
+- [The volumes as supplied](examples/reports/report_as_supplied.html): 11 of 14 are reliable, and the flags name the
+  causes, such as thin HM volumes and an MM volume that cuts off the sample.
+
+GitHub shows only their source, so download them and open them in a browser.
 
 The JSON files hold one entry per volume:
 
