@@ -23,7 +23,8 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attributes):
         attributes = dict(attributes)
         if tag == "img":
-            self.images.append(attributes["src"])
+            if "logo" not in attributes.get("class", ""):
+                self.images.append(attributes["src"])
         if "id" in attributes:
             self.ids.add(attributes["id"])
         if tag == "a":
@@ -171,3 +172,13 @@ def test_recorded_similarities_are_listed_for_every_volume(runs):
     page = Page(html_report(runs[:1])[0])
     assert "Structural similarity" in page.text
     assert "0.210" in page.text and "0.180" in page.text and "Mirrored" in page.text
+
+
+def test_the_page_is_white_even_if_the_browser_prefers_dark(runs):
+    text, _ = html_report(runs[:1])
+    assert "--page: #fff" in text
+    assert "prefers-color-scheme" not in text and "light dark" not in text
+
+
+def test_the_logo_is_part_of_the_page(runs):
+    assert "data:image/png;base64,iVBOR" in html_report(runs[:1])[0]

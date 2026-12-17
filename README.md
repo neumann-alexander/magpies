@@ -38,10 +38,11 @@ Needs Python 3.12 or 3.13. A GPU with 24 GB (CUDA) is recommended for volumes of
 small volumes also work on a CPU.
 
 ```bash
-git clone <this repository> magpies && cd magpies
+git clone https://github.com/neumann-alexander/magpies && cd magpies
 pip install -e .              # the registration
 pip install -e '.[viewer]'    # with the napari viewer
 pip install -e '.[dev]'       # with the test tools
+pip install -e '.[scores]'    # with scikit-image, for the organisers' scores (see below)
 ```
 
 With [uv](https://docs.astral.sh/uv/), `uv sync` installs the exact versions from `uv.lock`.
@@ -206,6 +207,26 @@ which bends every structure into an arc ([how we found it](docs/hierarchy.md#cau
 In the first row the median error is 2 to 7 Å in xy and 3 to 15 Å in depth, and the one miss was flagged.
 Methods and all conditions: [tilt-series benchmark](docs/tiltstack-benchmark.md), [error
 estimate](docs/uncertainty.md).
+
+### Scores from the organisers' check
+
+We also scored our placements with `check_correlations_3d` of the hackathon: [docs/organisers-check.md](docs/organisers-check.md).
+Two things needed to repeat this are not in this repository:
+
+- **The organisers' code.** Get it from
+  [their repository](https://github.com/rosalindfranklininstitute/ML4MicroscopyHackathon3) and install scikit-image with the
+  `scores` extra:
+
+  ```bash
+  pip install -e '.[scores]'
+  git clone https://github.com/rosalindfranklininstitute/ML4MicroscopyHackathon3
+  git -C ML4MicroscopyHackathon3 checkout 07daee4
+  PYTHONPATH=ML4MicroscopyHackathon3/src python scripts/score_with_organisers.py hm_in_mm.json --out scored.json
+  ```
+
+- **The rebuilt volumes.** They are too large for this repository. The scores belong to LM, MM and HM 006 with the corrected tilt
+  axis, so the volumes as supplied give other scores. To rebuild them, use the tilt series from Zenodo,
+  `scripts/data/correct_tilt_axis.py` and WARP, which is a separate program: [steps](docs/hierarchy.md#repeat-it).
 
 ## Limitations
 

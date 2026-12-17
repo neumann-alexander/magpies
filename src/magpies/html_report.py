@@ -4,6 +4,7 @@ import base64
 import io
 import re
 from html import escape
+from importlib.resources import files
 from pathlib import Path
 
 import numpy as np
@@ -44,15 +45,14 @@ MAP_WIDTH = 720  # pixels
 FEW_VOXELS = 80  # across; pictures with fewer show only the largest structures
 
 STYLE = """
-:root { color-scheme: light dark; --page: #f6f6f5; --card: #fff; --ink: #191919;
+:root { color-scheme: light; --page: #fff; --card: #fff; --ink: #191919;
   --soft: #666; --line: #e2e2e0; --good: #00760f; --bad: #b3261e;
   --warn: #8f4a00; }
-@media (prefers-color-scheme: dark) { :root { --page: #111; --card: #191919;
-  --ink: #efefef; --soft: #9c9c9c; --line: #333; --good: #4cc760; --bad: #ff8a80;
-  --warn: #ffb35c; } }
 * { box-sizing: border-box; }
 body { margin: 0 auto; max-width: 1080px; padding: 32px 20px; background: var(--page);
   color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 18px; }
+.logo { width: 96px; height: auto; flex: none; }
 h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 20px; margin: 40px 0 4px; }
 h3 { font-size: 15px; margin: 0; overflow-wrap: anywhere; }
 p { margin: 4px 0 12px; max-width: 75ch; } .soft { color: var(--soft); }
@@ -370,11 +370,14 @@ def html_report(runs: list[dict]) -> tuple[str, list[str]]:
     sections = "".join(
         _section(run, f"run{index}", problems) for index, run in enumerate(runs)
     )
+    logo = base64.b64encode(files("magpies").joinpath("logo.png").read_bytes())
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>Magpies report</title><style>{STYLE}</style></head><body>"
-        '<h1>Magpies report</h1><p class="soft">Where each tomogram sits in the larger '
-        f"one, and how far to trust it.</p>{sections}</body></html>\n",
+        '<header><img class="logo" alt="Magpies logo" '
+        f'src="data:image/png;base64,{logo.decode()}"><div><h1>Magpies report</h1>'
+        '<p class="soft">Where each tomogram sits in the larger one, and how far to '
+        f"trust it.</p></div></header>{sections}</body></html>\n",
         problems,
     )

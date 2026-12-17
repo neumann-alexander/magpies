@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 viewer = ["magicgui==0.10.2", "napari[pyside6]==0.7.1", "vispy==0.16.2"]
 dev = ["pre-commit==4.7.0", "pytest==9.2.0", "ruff==0.17.7"]
+scores = ["scikit-image==0.26.0"]
 
 [project.scripts]
 magpies = "magpies.cli:main"

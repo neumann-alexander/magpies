@@ -845,6 +845,9 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
 ]
+scores = [
+    { name = "scikit-image" },
+]
 viewer = [
     { name = "magicgui" },
     { name = "napari", extra = ["pyside6"] },
@@ -867,12 +870,13 @@ requires-dist = [
     { name = "pre-commit", marker = "extra == 'dev'", specifier = "==4.7.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = "==9.2.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.7" },
+    { name = "scikit-image", marker = "extra == 'scores'", specifier = "==0.26.0" },
     { name = "scipy", specifier = "==1.18.1" },
     { name = "torch", specifier = "==2.15.0" },
     { name = "vispy", marker = "extra == 'viewer'", specifier = "==0.16.2" },
     { name = "zarr", specifier = "==3.1.6" },
 ]
-provides-extras = ["viewer", "dev"]
+provides-extras = ["viewer", "dev", "scores"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "magpies", extras = ["dev"] }]
